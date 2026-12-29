@@ -1,0 +1,386 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny,
+  showstringspaces=false,
+  tabsize=4
+}
+
+\title{Implementation and Experimental Validation:\\
+Condition-Based Assessment of HV Generator Stator-Winding Insulation}
+\author{Method implementation accompanying the research proposal}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Implementation scope}
+
+This document records the executable benchmark implementation and the
+proposed field-system design. The executable portion evaluates an early-life
+remaining-life prediction method on the public Cyclic Multi-Stress Ageing of
+Stator Winding Insulation dataset by Blanken and Ponick \cite{dataset}. It
+does not train or validate a production predictor for operating Ugandan
+generators: no such operational dataset was supplied with the presentation.
+The benchmark contains laboratory straight-pair specimens, not complete
+generators.
+
+The implementation was intentionally restricted to reproducible
+specimen-level fields. The MATLAB data resource contains some aggregated
+partial-discharge fields and opaque MATLAB table objects. Aggregated PD
+summaries are not repeated across five specimens as if they were
+specimen-specific measurements. The chosen cycle-level predictors are
+impedance, inductance, capacitance, measured temperature, and a
+polarization-index field. The source also contains an insulation-resistance
+field whose stated unit and numerical scale are not reconciled by the
+available data dictionary. That field is excluded from all implemented
+models rather than interpreted using an uncertain transform.
+
+\section{Research-to-measurement mapping}
+
+The presentation's main question is operational: how does winding
+insulation condition relate to generator reliability, performance, and
+maintenance? A defensible implementation needs (i) repeatable measurements,
+(ii) operating context, (iii) independent condition/outcome records, and
+(iv) validation on machines not used to fit a model. Standards are used to
+choose and document measurement procedures, not to infer a universal
+remaining-life value from one sensor reading.
+
+Online PD measurement is applicable under the scope and machine conditions
+of IEC 60034-27-2:2023, including non-converter-driven rotating machines
+rated 3 kV and above \cite{iec272}. Offline PD follows IEC 60034-27-1 where
+appropriate \cite{iec271}; dielectric dissipation factor follows IEC
+60034-27-3 within its stated construction and voltage scope \cite{iec273};
+insulation resistance and polarization index follow IEEE 43 \cite{ieee43}.
+The rated terminal voltage, construction, sensor coupling, instrument
+configuration, and drive type must be confirmed for each participating
+machine. The measurement interpretation should follow machine-specific
+trends and confirmatory inspection, consistent with the guidance in IEEE
+1434 and Stone's discussion of online PD monitoring \cite{ieee1434,stone}.
+
+The future field analysis will keep two outcomes distinct:
+\begin{enumerate}
+  \item \textbf{Condition/reliability:} repeated diagnostic indicators,
+        panel-adjudicated deterioration, confirmed insulation findings,
+        maintenance intervention, or an insulation-related failure.
+  \item \textbf{Efficiency:} direct, normalized electrical and
+        prime-mover input/output measurements, only if available and
+        suitable for an energy balance.
+\end{enumerate}
+An association between PD or insulation resistance and machine condition
+does not by itself establish an efficiency loss or a causal effect. Where
+field failure events are too few, inference is restricted to trend and
+condition outcomes rather than a fitted survival model.
+
+\section{Public benchmark and target construction}
+
+The public resource is cited as Blanken and Ponick (2025), DOI
+\href{https://doi.org/10.25835/uzurc9my}{10.25835/uzurc9my}, under CC BY-SA
+4.0 \cite{dataset}. It provides nine thermal/electrical stress combinations,
+with five specimens per combination (45 specimens total), longitudinal
+measurements, and measured lifetime data. Its documentation defines the
+following stress stages:
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Stage & Thermal temperature / voltage & Duration \\
+\midrule
+$T_1$ & $215\,^\circ$C & 288 h \\
+$T_2$ & $235\,^\circ$C & 96 h \\
+$T_3$ & $255\,^\circ$C & 24 h \\
+$U_1$ & 1.00 kV & 1.0 h \\
+$U_2$ & 1.25 kV & 0.5 h \\
+$U_3$ & 1.50 kV & 0.2 h \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+For a specimen in cell $(T_i,U_j)$, the first-cycle exposure is
+\begin{equation}
+  \Delta t_{ij}=t_{T_i}+t_{U_j}.
+\end{equation}
+The dataset's measured accelerated-aging lifetime is $L$. The cycle-01
+remaining-life target used in this implementation is
+\begin{equation}
+  R=L-\Delta t_{ij}, \qquad R>0.
+\end{equation}
+Both $L$ and $R$ are laboratory accelerated-aging hours. They are not
+calendar time, field operating hours, or a calibrated estimate of service
+life in a power station.
+
+\section{Validation design and models}
+
+The primary validation is leave-one-temperature/voltage group out (LOSO).
+For each of the nine stress groups, all five specimens in that group form the
+test fold and the other 40 specimens form the training set. Every specimen
+is predicted exactly once per model. This split is more conservative than a
+random row split for the question of transfer to an unseen stress condition
+and prevents specimens in a single stress group from leaking across folds.
+It is not a test of transfer from laboratory specimens to operating
+generators.
+
+Three comparators are evaluated:
+\begin{enumerate}
+  \item \textbf{Training-fold median:} predicts the median remaining life
+        among training specimens.
+  \item \textbf{Stress-only ridge:} predicts log remaining life from thermal
+        temperature and voltage stress.
+  \item \textbf{Stress-plus-sensor ridge:} adds the five specimen-level
+        measurements listed above.
+\end{enumerate}
+For a training fold, the target is $y=\ln(R)$. Each feature is centered and
+scaled using only training-fold mean and standard deviation. A zero
+standard deviation is replaced by one. The ridge coefficients solve
+\begin{equation}
+ \widehat{\boldsymbol{\beta}}
+ =\left(\mathbf{Z}^{\mathsf T}\mathbf{Z}+\alpha\mathbf{I}\right)^{-1}
+   \mathbf{Z}^{\mathsf T}(\mathbf{y}-\bar{y}),\qquad \alpha=1.0,
+\end{equation}
+with intercept $\bar{y}$. Held-out estimates are exponentiated to return
+hours. No feature or target preprocessing uses held-out records. The
+regularization coefficient is fixed in advance for this small benchmark;
+there is no tuning against the outer test folds.
+
+For observations $i=1,\ldots,n$, the reported metrics are
+\begin{align}
+ \operatorname{MAE} &= \frac{1}{n}\sum_i |\hat{R}_i-R_i|,\\
+ \operatorname{RMSE} &= \sqrt{\frac{1}{n}\sum_i(\hat{R}_i-R_i)^2},\\
+ \operatorname{sMAPE} &= \frac{100}{n}\sum_i
+       \frac{2|\hat{R}_i-R_i|}{|\hat{R}_i|+|R_i|},\\
+ R^2 &= 1-\frac{\sum_i(\hat{R}_i-R_i)^2}
+                  {\sum_i(R_i-\bar{R})^2}.
+\end{align}
+Metrics pool only the out-of-fold predictions. Per-group MAE is also
+written to the metrics JSON to make stress-cell variation visible.
+
+\section{Results}
+
+The run on the supplied data file produced the following out-of-fold
+results:
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Model & MAE (h) & RMSE (h) & sMAPE (\%) & $R^2$ \\
+\midrule
+Training-fold median & 808.82 & 991.91 & 71.43 & -0.198 \\
+Stress-only ridge & 242.05 & 391.07 & 20.69 & 0.814 \\
+Stress + sensor ridge (unit-ambiguous field excluded) & 231.91 & 346.64 & 16.85 & 0.854 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The stress-only model improves MAE by approximately 70.1\% versus the
+training-fold median. With the unit-ambiguous resistance field excluded,
+the enriched model reduces pooled MAE by 4.2\% and RMSE by 11.4\% versus
+stress-only. However, sensor-model MAE is worse in two of nine held-out
+stress groups. This is a promising but unstable result from only 45
+specimens; it is not sufficient to deploy the model or infer operational
+generator performance. The source field is no longer a model limitation
+because it is excluded, although its source-unit ambiguity remains
+unresolved.
+
+\subsection{Limitations that remain unresolved}
+
+No field dataset from Ugandan generators was supplied. The open resource
+contains accelerated-aging straight-pair samples and cannot establish
+external validity on complete in-service machines \cite{dataset,validation}.
+The field machine frame, available maintenance outcomes, and confirmed
+insulation-event counts remain unknown; consequently, an adequate field
+sample size or survival-model feasibility cannot yet be calculated.
+Prediction-model sample size depends on outcome incidence and expected
+performance, among other quantities \cite{riley}. The 18-month proposed
+period may not include enough failures to estimate long-term remaining life.
+Moreover, IEC 60034-27-2 has a bounded measurement scope and explicitly
+warns that online PD does not detect every insulation problem
+\cite{iec272,stone}. Finally, field efficiency association is not causal
+evidence without suitable input/output measurement and a defensible causal
+design \cite{hernan}. These limits can only be reduced through site access,
+longitudinal data, corroborating inspection, and appropriately independent
+validation.
+
+The Hannover repository lists two 2026 companion evaluations: a
+measurement-analysis paper and a polynomial end-of-life meta-model
+\cite{icem2026,icems2026}. The repository documentation identifies these
+works but does not provide their exact validation split and metric values.
+This implementation consequently compares three explicit baselines on the
+same open benchmark data; it does not claim a numerical head-to-head
+replication of the companion papers. The paper metadata should be checked
+against the conference proceedings before formal publication.
+
+\section{Executable workflow and produced files}
+
+The analysis is implemented in \texttt{run\_analysis.py}. It:
+\begin{enumerate}
+  \item loads the MATLAB file with \texttt{scipy.io.loadmat};
+  \item reads cycle-01 per-specimen measurements for each \texttt{Tn\_Um}
+        group;
+  \item validates group count, specimen count, feature-vector lengths, and
+        positive life labels;
+  \item creates the first-cycle remaining-life target;
+  \item performs nine held-out-group folds and training-only scaling;
+  \item writes pooled metrics and fold-specific predictions.
+\end{enumerate}
+
+Run it from the project directory with Python 3.14 or compatible Python and
+the dependencies listed in \texttt{requirements.txt}:
+\begin{lstlisting}
+python -m pip install -r requirements.txt
+python run_analysis.py
+python -m unittest discover -s tests -v
+\end{lstlisting}
+The default input is \texttt{data/data.mat}. The output directory is
+\texttt{results/}, containing \texttt{metrics.json} and
+\texttt{predictions.csv}. Data provenance, license, retrieval date, and
+re-download instructions are in \texttt{data/README.md}. The tests verify
+the ridge calculation on a known small example and assert that the 45
+specimens receive exactly one prediction per model with finite metrics.
+
+\section{Field implementation proposed for the Uganda study}
+
+The actual field workflow is staged; the benchmark predictor is not deployed
+as an operational alarm model.
+\begin{enumerate}
+  \item \textbf{Asset and instrument registry.} Record machine type, rated
+        voltage, capacity, winding type, age, repairs, drive type, sensor
+        location, instrument serial number, calibration, and measurement
+        setup.
+  \item \textbf{Baseline and repeat measurements.} At each safe,
+        owner-approved interval, collect online PD where applicable,
+        insulation resistance/polarization index and other offline tests
+        during planned outages, temperature, load, vibration, and operating
+        context. Retain the source measurement and all metadata.
+  \item \textbf{Quality control.} Check unit consistency, missingness,
+        operating point, sensor/configuration changes, and instrument
+        calibration. Do not equate missing readings with normal values.
+  \item \textbf{Independent condition adjudication.} A qualified panel
+        reviews measurements, maintenance/inspection findings, and defect
+        evidence without access to model predictions. Record uncertain
+        findings as uncertain.
+  \item \textbf{Model evaluation.} Establish simple site/age/stress
+        baselines, then add condition trajectories. Split by generator and,
+        if sample size allows, reserve a complete station. Report
+        discrimination, calibration, error, uncertainty, and performance
+        relative to the baseline.
+  \item \textbf{Human decision support.} If and only if field validation
+        supports a model, present trend and uncertainty to authorized
+        engineers as an inspection recommendation. No automatic shutdown,
+        maintenance work order, or safety decision is emitted by this
+        prototype.
+\end{enumerate}
+
+Primary analysis of continuous condition indicators should use a
+machine-within-station longitudinal model. A survival or recurrent-event
+model is considered only when failure/intervention counts support it;
+otherwise it is not fit. If direct generator efficiency data do not support
+an energy balance, the study will not infer efficiency from insulation
+proxies. These safeguards preserve the distinction between an implementable
+benchmark analysis and a future field system.
+
+\section{Reproducibility limits}
+
+The benchmark is small (45 specimens, nine stress cells), accelerated, and
+from straight-pair samples rather than complete generator windings. The
+predictors are from one early measurement cycle and do not capture PD
+waveforms or machine operating histories. The repeated group-level PD
+summaries are excluded to avoid pseudo-replication. The
+\texttt{R\_iso\_start} scale requires clarification with the dataset authors.
+The prediction errors are
+reported in the source experiment's exposure hours and must not be interpreted
+as field-life errors. Successful unit tests and deterministic benchmark
+execution establish software reproducibility and evaluation behavior only;
+they do not establish clinical/engineering utility or field validity.
+
+\appendix
+\section{Complete benchmark implementation}
+
+The following listing is the full executable source used to create the
+metrics and prediction files.
+
+\lstinputlisting[language=Python]{run_analysis.py}
+
+\begin{thebibliography}{99}
+\bibitem{dataset}
+N. Blanken and B. Ponick, \emph{Cyclic Multi-Stress Ageing of Stator Winding
+Insulation}, Leibniz University Hannover research-data repository, 2025.
+DOI: \href{https://doi.org/10.25835/uzurc9my}{10.25835/uzurc9my}.
+
+\bibitem{iec272}
+IEC, \emph{IEC 60034-27-2:2023, Rotating electrical machines - Part 27-2:
+On-line partial discharge measurements on the stator winding insulation},
+2023. \url{https://webstore.iec.ch/en/publication/64620}.
+
+\bibitem{iec271}
+IEC, \emph{IEC 60034-27-1:2017, Off-line partial discharge measurements on
+the winding insulation}, 2017.
+\url{https://webstore.iec.ch/en/publication/29254}.
+
+\bibitem{iec273}
+IEC, \emph{IEC 60034-27-3:2015, Dielectric dissipation factor measurement on
+stator winding insulation}, 2015.
+\url{https://webstore.iec.ch/en/publication/23948}.
+
+\bibitem{ieee43}
+IEEE, \emph{IEEE Std 43-2013, Recommended Practice for Testing Insulation
+Resistance of Electric Machinery}, 2013.
+\url{https://standards.ieee.org/standard/43-2013.html}.
+
+\bibitem{ieee1434}
+IEEE, \emph{IEEE Std 1434-2014, Guide for the Measurement of Partial
+Discharges in AC Electric Machinery}, 2014.
+\url{https://standards.ieee.org/standard/1434-2014.html}.
+
+\bibitem{stone}
+G. C. Stone, ``A perspective on online partial discharge monitoring for
+assessment of the condition of rotating machine stator winding insulation,''
+\emph{IEEE Electrical Insulation Magazine}, vol. 28, no. 5, pp. 8--13, 2012.
+
+\bibitem{icem2026}
+N. Blanken and B. Ponick, ``Comprehensive Measurement Analysis of the Cyclic
+Multi-Stress Ageing of Stator Winding Insulation,'' 27th International
+Conference on Electrical Machines, 2026. Cited by the dataset repository;
+confirm proceedings record and metrics before direct comparison.
+
+\bibitem{icems2026}
+N. Blanken, L. Y. Laajouzi, and B. Ponick, ``Polynomial Generator: A
+Meta-Model for Predicting the Lifetime of Stator Winding Insulation,''
+International Conference on Electrical Machines and Systems, 2026. Cited
+by the dataset repository; confirm proceedings record and metrics before
+direct comparison.
+
+\bibitem{riley}
+R. D. Riley, J. Ensor, K. I. E. Snell, F. E. Harrell, G. P. Martin, J. B.
+Reitsma, K. G. M. Moons, G. Collins, and M. van Smeden, ``Calculating the
+sample size required for developing a clinical prediction model,'' \emph{BMJ},
+vol. 368, m441, 2020. doi: \href{https://doi.org/10.1136/bmj.m441}
+{10.1136/bmj.m441}.
+
+\bibitem{validation}
+E. W. Steyerberg and F. E. Harrell, ``Prediction models need appropriate
+internal, internal-external, and external validation,'' \emph{Journal of
+Clinical Epidemiology}, vol. 69, pp. 245--247, 2016.
+doi: \href{https://doi.org/10.1016/j.jclinepi.2015.04.005}
+{10.1016/j.jclinepi.2015.04.005}.
+
+\bibitem{hernan}
+M. A. Hern\'an and J. M. Robins, \emph{Causal Inference: What If}.
+Chapman \& Hall/CRC, 2020. Online text:
+\url{https://www.hsph.harvard.edu/miguel-hernan/causal-inference-book/}.
+\end{thebibliography}
+
+\end{document}

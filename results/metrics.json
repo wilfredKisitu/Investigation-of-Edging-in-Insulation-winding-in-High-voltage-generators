@@ -1,0 +1,77 @@
+{
+  "validation": "leave-one-temperature-voltage-stress-group-out",
+  "landmark": "cycle 01, after one complete thermal/electrical stress cycle",
+  "groups": 9,
+  "specimens": 45,
+  "ridge_alpha": 1.0,
+  "models": {
+    "training_median": {
+      "n": 45,
+      "mae_h": 808.8183333333333,
+      "rmse_h": 991.9100775705988,
+      "smape_pct": 71.42906576677983,
+      "r2": -0.19838592252738763
+    },
+    "stress_ridge": {
+      "n": 45,
+      "mae_h": 242.04976541578006,
+      "rmse_h": 391.0690900165883,
+      "smape_pct": 20.688013954495073,
+      "r2": 0.8137230685783905
+    },
+    "sensor_stress_ridge": {
+      "n": 45,
+      "mae_h": 231.90605509582193,
+      "rmse_h": 346.64118885065363,
+      "smape_pct": 16.845805415442182,
+      "r2": 0.8536433620475092
+    }
+  },
+  "per_group_mae_h": {
+    "T1_U1": {
+      "training_median": 1556.225,
+      "stress_ridge": 139.37197325220723,
+      "sensor_stress_ridge": 276.36279113640046
+    },
+    "T1_U2": {
+      "training_median": 1494.075,
+      "stress_ridge": 266.2408772552141,
+      "sensor_stress_ridge": 536.8999590420802
+    },
+    "T1_U3": {
+      "training_median": 1087.985,
+      "stress_ridge": 849.4077461408658,
+      "sensor_stress_ridge": 629.7955655314843
+    },
+    "T2_U1": {
+      "training_median": 184.0,
+      "stress_ridge": 148.2904894178863,
+      "sensor_stress_ridge": 114.2165970123536
+    },
+    "T2_U2": {
+      "training_median": 96.26999999999998,
+      "stress_ridge": 257.2008222082176,
+      "sensor_stress_ridge": 159.62966601947753
+    },
+    "T2_U3": {
+      "training_median": 100.54,
+      "stress_ridge": 339.6466692073816,
+      "sensor_stress_ridge": 262.16014499367054
+    },
+    "T3_U1": {
+      "training_median": 925.0,
+      "stress_ridge": 81.89222581513383,
+      "sensor_stress_ridge": 41.7654708718047
+    },
+    "T3_U2": {
+      "training_median": 920.75,
+      "stress_ridge": 50.29346096327578,
+      "sensor_stress_ridge": 44.237267088121726
+    },
+    "T3_U3": {
+      "training_median": 914.5200000000001,
+      "stress_ridge": 46.10362448183868,
+      "sensor_stress_ridge": 22.087034167003946
+    }
+  }
+}
